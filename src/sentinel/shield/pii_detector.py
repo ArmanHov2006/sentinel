@@ -12,12 +12,16 @@ def _build_analyzer() -> AnalyzerEngine:
     """Build AnalyzerEngine, preferring en_core_web_lg with en_core_web_sm fallback."""
     for model in ("en_core_web_lg", "en_core_web_sm"):
         try:
-            config = {"nlp_engine_name": "spacy", "models": [{"lang_code": "en", "model_name": model}]}
+            config = {
+                "nlp_engine_name": "spacy",
+                "models": [{"lang_code": "en", "model_name": model}],
+            }
             nlp_engine = NlpEngineProvider(nlp_configuration=config).create_engine()
             return AnalyzerEngine(nlp_engine=nlp_engine)
         except Exception:
             continue
     return AnalyzerEngine()
+
 
 _DEFAULT_ENTITIES = ["PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "LOCATION", "DATE_TIME"]
 

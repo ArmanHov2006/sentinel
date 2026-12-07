@@ -1,5 +1,7 @@
 # ADR 002: Circuit Breaker Pattern
 
+Status note (Dec 2026): the circuit breaker is implemented, but failover to another provider is not shown to work. See the README's Known limits.
+
 ## Status
 
 Accepted
@@ -16,7 +18,7 @@ We implement a **3-state circuit breaker** per provider:
 
 1. **CLOSED** — Normal operation. Requests flow through. Failures are counted.
 2. **OPEN** — Provider is considered unhealthy. Requests fail immediately with 503 (or trigger failover) without calling the provider. After a configurable recovery timeout, the circuit transitions to HALF_OPEN.
-3. **HALF_OPEN** — A single probe request is allowed. Success → CLOSED. Failure → OPEN.
+3. **HALF_OPEN** — Requests are let through again. Success → CLOSED. Failure → OPEN.
 
 Each provider (OpenAI, Anthropic) has its own circuit breaker instance. When one provider's circuit is OPEN, the router can fail over to another provider if configured.
 

@@ -21,6 +21,6 @@ We use **Microsoft Presidio** for PII detection and redaction:
 
 ## Consequences
 
-- **Positive**: Robust detection across entity types; easy to add new recognizers; configurable behavior per environment.
+- **Positive**: Detection across many entity types; easy to add new recognizers; configurable behavior per environment.
 - **Negative**: Presidio adds dependency and some latency; may have false positives/negatives that require tuning.
 - **Neutral**: Presidio can use spaCy models; we use the default or lightweight models to balance accuracy and performance.

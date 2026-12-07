@@ -6,13 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [0.1.0] - 2025-03-01
+## [0.1.0] - 2026-03-01
 
 ### Added
 
 - **Structured logging** — structlog with JSON output, correlation IDs via `X-Request-ID`, and configurable log levels
 - **API key authentication** — Virtual API keys stored in Redis for M2M auth; optional `REQUIRE_AUTH` and `SENTINEL_MASTER_KEY`
-- **OpenTelemetry tracing** — OTLP export to collector; trace context propagation through the request pipeline
+- **OpenTelemetry tracing** — OTLP export; trace context propagation through the request pipeline
 - **Test suite** — Unit and integration tests with pytest; coverage reporting; tests for auth, rate limiter, providers, PII shield
 - **CI/CD** — GitHub Actions workflow: Ruff lint/format, pytest with coverage, Docker build and smoke test
 - **Security hardening** — Security headers (X-Content-Type-Options, X-Frame-Options, HSTS in production); fail-open behavior for optional components

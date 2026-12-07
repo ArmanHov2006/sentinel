@@ -1,5 +1,7 @@
 # ADR 003: Semantic Caching with FAISS
 
+Status note (Dec 2026): implemented in code, but the semantic cache never hits, because the FAISS index is only written to after a lookup hits. See the README's Known limits.
+
 ## Status
 
 Accepted

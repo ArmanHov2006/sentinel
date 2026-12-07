@@ -1,7 +1,7 @@
 [project]
 name = "sentinel"
 version = "0.1.0"
-description = "Production-grade LLM Gateway with security, resilience, and observability"
+description = "LLM gateway with PII checks, prompt-injection rules, rate limiting, caching and a circuit breaker"
 readme = "README.md"
 requires-python = ">=3.11"
 

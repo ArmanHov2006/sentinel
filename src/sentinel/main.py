@@ -194,15 +194,14 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Sentinel LLM Gateway",
     description=(
-        "Production-grade LLM gateway with security, resilience, and observability. "
-        "Provides PII detection and redaction via Microsoft Presidio, circuit breakers, "
-        "rate limiting, response caching, request tracing, and real-time monitoring."
+        "LLM gateway with PII checks, prompt-injection rules, rate limiting, caching "
+        "and a circuit breaker. PII detection and redaction use Microsoft Presidio."
     ),
     version="0.1.0",
     openapi_tags=[
         {
             "name": "Chat",
-            "description": "LLM chat completions with full security and resilience pipeline.",
+            "description": "LLM chat completions with PII, injection, rate-limit and cache checks.",
         },
         {
             "name": "Operations",

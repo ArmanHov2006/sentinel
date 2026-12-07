@@ -1,4 +1,4 @@
-"""Chat completions endpoint with full security and resilience pipeline."""
+"""Chat completions endpoint with PII, injection, rate-limit and cache checks."""
 
 import asyncio
 import json
