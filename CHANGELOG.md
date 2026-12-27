@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Judge privacy**: with `PII_ACTION=redact`, the LLM judge now gets the redacted message. It used to get the original.
+- **Rate limiter**: counting and adding are one Lua script now. Before, requests sent at the same moment all read the same count and all got through.
+- **Redaction**: overlapping findings are merged first. Before, the last digits of a card number could stay in the text.
+
+### Changed
+
+- **PII defaults**: credit cards, US social security numbers and IP addresses are looked for by default. The score cut-off is 0.4 instead of 0.5, so a phone number is found without a word like "phone" near it.
+- **Rate limit per API key**: with `REQUIRE_AUTH=true`, requests are counted per key, not per IP address.
+
+---
+
 ## [0.1.0] - 2026-03-01
 
 ### Added

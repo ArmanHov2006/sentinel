@@ -1,12 +1,26 @@
 """Sliding-window rate limiter backed by Redis sorted sets."""
 
 import time
+import uuid
 
 import structlog
 
 from sentinel.core.metrics import metrics
 
 logger = structlog.get_logger()
+
+# Redis runs a script as one step, so no other request can get in between the
+# count and the add. Returns 1 if the request is allowed, 0 if not.
+CHECK_AND_ADD = """
+local key, now, window, limit, request_id = KEYS[1], ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+if redis.call('ZCARD', key) >= tonumber(limit) then
+    return 0
+end
+redis.call('ZADD', key, now, request_id)
+redis.call('EXPIRE', key, window)
+return 1
+"""
 
 
 class RateLimiter:
@@ -20,17 +34,18 @@ class RateLimiter:
 
     async def is_allowed(self, identifier: str) -> bool:
         try:
-            key = self._build_key(identifier)
-            now = time.time()
-            window_start = now - self.window_seconds
-            await self.client.zremrangebyscore(key, 0, window_start)
-            count = await self.client.zcount(key, window_start, now)
-            if count >= self.max_requests:
+            allowed = await self.client.eval(
+                CHECK_AND_ADD,
+                1,  # number of keys that follow
+                self._build_key(identifier),
+                time.time(),
+                self.window_seconds,
+                self.max_requests,
+                uuid.uuid4().hex,  # unique, so two requests at the same instant both count
+            )
+            if not allowed:
                 metrics.increment("rate_limit_rejections")
-                return False
-            await self.client.zadd(key, {now: now})
-            await self.client.expire(key, self.window_seconds)
-            return True
+            return bool(allowed)
         except Exception as e:
             logger.warning("rate_limit_check_failed", identifier=identifier, error=str(e))
             return True

@@ -43,6 +43,17 @@ class TestPIIShield:
         assert "[PHONE]" in result.processed_text
         assert "555-1234" not in result.processed_text
 
+    def test_redact_overlapping_findings_leaves_nothing_behind(self):
+        # A date found inside a card number. Replacing the inner one first used to
+        # shift the text, so the last digits of the card stayed in the output.
+        text = "card 4111 1111 1111 1111 end"
+        findings = [
+            PIIEntity(PIIType.CREDIT_CARD, "4111 1111 1111 1111", 5, 24, 1.0),
+            PIIEntity(PIIType.OTHER, "1111", 10, 14, 0.6),
+        ]
+        shield = PIIShield(action=PIIAction.REDACT, detector=_make_detector(findings))
+        assert shield.scan_text(text).processed_text == "card [CREDIT_CARD] end"
+
     def test_scan_messages(self):
         findings = [PIIEntity(PIIType.NAME, "John", 0, 4, 0.8)]
         detector = _make_detector()

@@ -14,11 +14,11 @@ Sentinel is a FastAPI service that takes OpenAI-style chat requests and forwards
 These are the steps in `src/sentinel/api/v1/chat.py`, in order:
 
 1. **API-key check (optional, off by default).** When `REQUIRE_AUTH=true`, the Bearer key is checked against SHA-256 hashes in Redis, along with revoked keys, a token budget (named monthly, but nothing resets the counter) and the key's list of allowed models.
-2. **Rate limit.** A Redis sliding window per client IP, 100 requests per 60 seconds by default.
-3. **PII check.** Microsoft Presidio checks every message. The action is `block`, `redact` (default) or `warn`.
+2. **Rate limit.** A Redis sliding window, 100 requests per 60 seconds by default. It counts per API key when `REQUIRE_AUTH=true`, otherwise per client IP. One Lua script counts and adds in a single step, so requests that arrive together cannot slip past the limit.
+3. **PII check.** Microsoft Presidio checks every message. The action is `block`, `redact` (default) or `warn`. With `redact`, every later step gets only the redacted text, the judge included. With `warn`, they all get the original.
 4. **Prompt-injection check.** 8 weighted regex rules run over the user messages.
 5. **Semantic cache lookup.** A FAISS lookup runs here, but it never hits (see Known limits).
-6. **Streaming requests** go to the provider here and return. They skip the steps below.
+6. **Streaming requests** go to the provider here and return. They skip the exact cache and the retries. The judge, if it is on, scores the full reply at the end.
 7. **Exact cache lookup.** Redis, keyed by a SHA-256 hash of the model, messages and temperature.
 8. **Provider call.** OpenAI, through a circuit breaker and retry with backoff.
 9. **Cache write.** The reply is stored in Redis for 1 hour.
@@ -31,7 +31,7 @@ If no provider key is set, step 8 is replaced by a mock reply: `You said: <last 
 ## Features
 
 ### Security
-- **PII check**: Microsoft Presidio, looking for names, emails, phone numbers, locations and dates (the default entity list in `shield/pii_detector.py`). Set `PII_ACTION` to `block`, `redact` (default) or `warn`.
+- **PII check**: Microsoft Presidio, looking for names, emails, phone numbers, locations, dates, credit cards, US social security numbers and IP addresses (the default entity list in `shield/pii_detector.py`). Overlapping findings are merged before redacting. Set `PII_ACTION` to `block`, `redact` (default) or `warn`.
 - **Prompt-injection rules**: 8 weighted regex rules. The risk score is 1 minus the product of (1 minus w) over the matched rules' weights w. The app blocks at 0.9 and warns at 0.7, and four rules weigh 0.9 or more, so any one of them blocks on its own.
 - **API-key auth (optional)**: keys start with `sk-sent-` and are stored as SHA-256 hashes in Redis. Each key can have a list of allowed models and a token budget (named monthly, but nothing resets it). Keys are created, listed and revoked through `/admin/keys` with the master key.
 
@@ -96,7 +96,7 @@ With no provider key set, the reply content is `You said: Hello, how are you?`.
 | `REDIS_HOST` | `localhost` | Redis server hostname |
 | `REDIS_PORT` | `6379` | Redis server port |
 | `SENTINEL_ENV` | `development` | `development` turns on open CORS and console logs; any other value gives JSON logs and HSTS |
-| `RATE_LIMIT_MAX_REQUESTS` | `100` | Requests allowed per window, per client IP |
+| `RATE_LIMIT_MAX_REQUESTS` | `100` | Requests allowed per window, per API key or client IP (see step 2) |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window |
 | `REQUIRE_AUTH` | `false` | Turn on API-key authentication |
 | `SENTINEL_MASTER_KEY` | none | Master key for the `/admin/keys` routes (needed for them whether or not auth is on) |
@@ -133,7 +133,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-There are 107 pytest test functions in `tests/`. The Redis tests use a mocked client, and the API tests do not start the app's Redis connection. CI still starts a Redis service. `test_presidio.py` loads the spaCy model `en_core_web_sm`, which `requirements.txt` does not install. The tests cover auth, the rate limiter, the cache, the circuit breaker, retry, the PII shield, the providers and the API routes. The GitHub Actions workflow runs ruff, pytest, bandit and a Docker build with a health check. Its pytest step skips `test_presidio.py`, `test_api_endpoints.py` and `test_anthropic_provider.py` (20 of the 107 functions). `make test` runs pytest inside the container, but `.dockerignore` leaves out `tests/`, so it finds no tests.
+There are 116 pytest test functions in `tests/`. The rate-limiter tests run the real Lua script on `fakeredis`, an in-memory Redis. The other Redis tests use a mocked client, and the API tests do not start the app's Redis connection. CI still starts a Redis service. `test_pii_detector.py` runs Presidio's pattern rules without a language model. `test_presidio.py` loads the spaCy model `en_core_web_sm`, which `requirements.txt` does not install. The tests cover auth, the rate limiter, the cache, the circuit breaker, retry, the PII check, the text the judge receives, the providers and the API routes. The GitHub Actions workflow runs ruff, pytest, bandit and a Docker build with a health check. Its pytest step skips `test_presidio.py`, `test_api_endpoints.py` and `test_anthropic_provider.py` (20 of the 116 functions). `make test` runs pytest inside the container, but `.dockerignore` leaves out `tests/`, so it finds no tests.
 
 ---
 
@@ -146,11 +146,13 @@ There are 107 pytest test functions in `tests/`. The Redis tests use a mocked cl
 - **Grafana has no dashboards.** The compose file starts a stock Grafana container with no data source or dashboard, and the Prometheus container has no config to scrape Sentinel.
 - **Traces do not reach the collector in Compose.** `docker-compose.yml` does not set `OTEL_EXPORTER_ENDPOINT`, so the app sends to `localhost` inside its own container.
 - **Fail open when Redis is down.** If Redis is unreachable at startup, the rate limiter is skipped. With `REQUIRE_AUTH=true`, a request still needs a Bearer key, but any key value is accepted. If Redis fails later, the rate limiter still lets requests through, but auth fails the request with an error.
-- **PII check can be skipped.** If Presidio fails to start, the shield is turned off and requests pass unchecked. The detector loads the spaCy model `en_core_web_lg` or `en_core_web_sm`, and the Docker image installs neither, so whether the check starts in Docker has not been tested.
+- **PII check can be skipped.** If Presidio fails to start, the shield is turned off and requests pass unchecked, to the provider and to the judge. The detector loads the spaCy model `en_core_web_lg` or `en_core_web_sm`, and the Docker image installs neither, so whether the check starts in Docker has not been tested.
+- **PII check misses some things and hides others by mistake.** A card number with a mistyped digit, or written with dots (`4111.1111.1111.1111`), is not recognised, and a short IPv6 address keeps its last part. A four-part version number such as `1.2.3.4` is hidden as an IP address. With the small spaCy model, many plain numbers are hidden as dates.
+- **Every API key has the same rate limit.** Each key stores a `rate_limit_rpm` value, but the rate limiter does not read it.
 - **`POST /metrics/reset` has no auth** and runs Redis `FLUSHDB`, which also deletes API keys and rate-limit data.
 - **Mock replies are cached.** With no provider key, the `You said: ...` reply is stored in the Redis cache.
 - **Some counters stay at 0.** In the `/metrics` JSON, the request count and response times are never updated. In Prometheus, the request-count and latency metrics always have provider and model set to `unknown`.
-- **No tests** cover the injection detector, router, semantic cache, judge, cost code or telemetry.
+- **No tests** cover the injection detector, router, semantic cache, the judge's scoring, cost code or telemetry.
 - **Revoking a key cannot target one key.** Each key's stored prefix is its first 8 characters, which is always `sk-sent-`, so `DELETE /admin/keys/{prefix}` revokes the first key the Redis scan finds.
 - **`.env.example`** lists `GROQ_API_KEY`, which `config.py` defines but nothing reads (`scripts/run_groq_test.ps1` is out of date). Its `PII_ACTION`, `REDIS_HOST` and `REDIS_PORT` lines are not read in a local run, because those settings read only real environment variables, not `.env`.
 

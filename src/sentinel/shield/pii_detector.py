@@ -23,7 +23,16 @@ def _build_analyzer() -> AnalyzerEngine:
     return AnalyzerEngine()
 
 
-_DEFAULT_ENTITIES = ["PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "LOCATION", "DATE_TIME"]
+_DEFAULT_ENTITIES = [
+    "PERSON",
+    "EMAIL_ADDRESS",
+    "PHONE_NUMBER",
+    "LOCATION",
+    "DATE_TIME",
+    "CREDIT_CARD",
+    "US_SSN",
+    "IP_ADDRESS",
+]
 
 PRESIDIO_ENTITY_TO_PIITYPE = {
     "PERSON": PIIType.NAME,
@@ -46,7 +55,9 @@ def _map_presidio_type(entity: str) -> PIIType:
 class PIIDetector:
     """A detector for PII entities in text."""
 
-    score_threshold: float = 0.5
+    # Presidio scores a phone number 0.4 unless a word like "phone" is near it, so a
+    # cut-off of 0.5 would let a bare "416-555-0199" through.
+    score_threshold: float = 0.4
     entities: list[str] = field(default_factory=lambda: _DEFAULT_ENTITIES.copy())
 
     def __post_init__(self) -> None:

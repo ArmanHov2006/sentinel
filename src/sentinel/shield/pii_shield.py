@@ -76,10 +76,19 @@ class PIIShield:
         return out
 
     def _redact_text(self, text: str, findings: list[PIIEntity]) -> str:
-        """Redact text for PII entities."""
-        replacements = []
-        for finding in findings:
-            replacements.append((finding.start, finding.end, finding.type.value))
-        for start, end, pii_type in sorted(replacements, key=lambda x: x[0], reverse=True):
-            text = text[:start] + f"[{pii_type.upper()}]" + text[end:]
+        """Replace every finding with its type.
+
+        Findings can overlap (a date inside a card number). They are merged first and
+        take the type of the surest one, so no part of the original text is left behind.
+        """
+        spans: list[tuple[int, int, PIIEntity]] = []
+        for finding in sorted(findings, key=lambda f: f.start):
+            if spans and finding.start < spans[-1][1]:
+                start, end, surest = spans[-1]
+                surest = max(surest, finding, key=lambda f: f.confidence)
+                spans[-1] = (start, max(end, finding.end), surest)
+            else:
+                spans.append((finding.start, finding.end, finding))
+        for start, end, finding in reversed(spans):
+            text = text[:start] + f"[{finding.type.value.upper()}]" + text[end:]
         return text

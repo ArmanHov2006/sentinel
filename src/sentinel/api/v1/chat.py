@@ -88,8 +88,6 @@ async def create_chat_completion(
     api_key: APIKeyData | None = Depends(verify_api_key),
 ) -> ChatCompletionResponse | StreamingResponse:
     request_id = get_request_id()
-    user_message = chat_request.messages[-1].content
-    client_ip = request.client.host if request.client else "unknown"
 
     # --- Model allowlist check ---
     if (
@@ -105,8 +103,13 @@ async def create_chat_completion(
     rate_limiter = getattr(request.app.state, "rate_limiter", None)
 
     # --- Rate limiting ---
+    # One limit per API key when auth is on, otherwise one per address.
+    if api_key is not None:
+        client_id = f"key:{api_key.key_hash}"
+    else:
+        client_id = f"ip:{request.client.host if request.client else 'unknown'}"
     if rate_limiter is not None:
-        allowed = await rate_limiter.is_allowed(client_ip)
+        allowed = await rate_limiter.is_allowed(client_id)
         if not allowed:
             raise HTTPException(
                 status_code=429,
@@ -114,7 +117,7 @@ async def create_chat_completion(
                 headers={"Retry-After": str(rate_limiter.window_seconds)},
             )
 
-        remaining = await rate_limiter.get_remaining(client_ip)
+        remaining = await rate_limiter.get_remaining(client_id)
         response.headers["X-RateLimit-Limit"] = str(rate_limiter.max_requests)
         response.headers["X-RateLimit-Remaining"] = str(remaining)
 
@@ -142,6 +145,9 @@ async def create_chat_completion(
                 for idx, result in results.items():
                     pii_types = [f.type.value for f in result.findings]
                     logger.warning("pii_detected", message_index=idx, pii_types=pii_types)
+
+    # Read this only after redaction: it is what the judge gets to see.
+    user_message = chat_request.messages[-1].content
 
     # --- Injection detection ---
     injection_detector = getattr(request.app.state, "injection_detector", None)
